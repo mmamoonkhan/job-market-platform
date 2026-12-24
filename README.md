@@ -69,3 +69,21 @@ pytest -q        # uses a fake HTTP session: no network or keys needed
 ## License
 
 MIT
+
+## Step 2 - Clean, dedupe, validate, load
+
+```bash
+python -m jobplatform.build
+```
+
+Reads every file in `data/raw/`, maps Adzuna and France Travail postings to one schema
+(`jobplatform/clean.py`), removes duplicates (same title + company + city, accents, case and
+"H/F" ignored), runs data-quality checks (`jobplatform/quality.py`) and loads the result into
+`data/jobs.duckdb` (`jobplatform/warehouse.py`). Re-running is safe; `first_seen` / `last_seen`
+track how long a posting stays online.
+
+Query it:
+
+```bash
+python -c "import duckdb; print(duckdb.connect('data/jobs.duckdb').sql('SELECT city, COUNT(*) n FROM jobs GROUP BY 1 ORDER BY n DESC LIMIT 10'))"
+```
