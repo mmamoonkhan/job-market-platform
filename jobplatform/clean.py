@@ -24,6 +24,7 @@ COLUMNS = [
     "company",
     "city",
     "region",
+    "department",
     "contract",      # permanent | contract | internship | apprenticeship | other | None
     "salary_min",    # yearly EUR, None if unknown
     "salary_max",
@@ -133,21 +134,33 @@ def clean_city(city: str | None) -> str | None:
 def _finish(row: dict) -> dict:
     row["city"] = clean_city(row["city"])
     row["dedupe_key"] = make_dedupe_key(
-        row["title"], row["company"], row["city"])
+        row["title"], row["company"], row["city"] or row.get("department"))
     return {col: row.get(col) for col in COLUMNS}
 
 
+def adzuna_place(location: dict) -> tuple[str | None, str | None, str | None]:
+    """Adzuna's area list is [country, region, department, city, district/suburb].
+    The city is the 4th item when present; the last item can be a district, so don't use it.
+    Only 3 levels = department only (Paris is both department and city)."""
+    area = [clean_text(a) for a in (location.get("area") or [])]
+    region = area[1] if len(area) > 1 else None
+    department = area[2] if len(area) > 2 else None
+    if len(area) >= 4:
+        city = area[3]
+    elif len(area) == 3 and department == "Paris":
+        city = "Paris"
+    else:
+        city = None
+    return city, region, department
+
 # ---------------------------------------------------------------- Adzuna
+
+
 def normalize_adzuna(raw: dict) -> dict | None:
     source_id = raw.get("id")
     if source_id is None:
         return None
-    location = raw.get("location") or {}
-    area = location.get("area") or []
-    display = clean_text(location.get("display_name"))
-    city = area[-1] if len(area) >= 3 else (display.split(",")
-                                            [0].strip() if display else None)
-    region = area[1] if len(area) >= 2 else None
+    city, region, department = adzuna_place(raw.get("location") or {})
     predicted = str(raw.get("salary_is_predicted", "")).strip()
     salary_min, salary_max = yearly_salary(
         _to_float(raw.get("salary_min")), _to_float(raw.get("salary_max")))
@@ -157,8 +170,9 @@ def normalize_adzuna(raw: dict) -> dict | None:
         "source_id": str(source_id),
         "title": clean_text(raw.get("title")),
         "company": clean_text((raw.get("company") or {}).get("display_name")),
-        "city": clean_text(city),
-        "region": clean_text(region),
+        "city": city,
+        "region": region,
+        "department": department,
         "contract": _contract(raw.get("contract_type"), raw.get("contract_time")),
         "salary_min": salary_min,
         "salary_max": salary_max,
@@ -210,8 +224,12 @@ def normalize_francetravail(raw: dict) -> dict | None:
     place = raw.get("lieuTravail") or {}
     # e.g. "75 - PARIS 10E ARRONDISSEMENT"
     label = clean_text(place.get("libelle"))
+    department = None
     if label and " - " in label:
-        city = label.split(" - ", 1)[1].title()
+        code, city = label.split(" - ", 1)
+        department = code.strip() if code.strip().isdigit(
+        ) or code.strip() in ("2A", "2B") else None
+        city = city.title()
     else:
         city = label.title() if label else None
     low, high = parse_ft_salary((raw.get("salaire") or {}).get("libelle"))
@@ -223,6 +241,7 @@ def normalize_francetravail(raw: dict) -> dict | None:
         "company": clean_text((raw.get("entreprise") or {}).get("nom")),
         "city": city,
         "region": None,
+        "department": department,
         "contract": _contract(raw.get("typeContratLibelle") or raw.get("typeContrat")),
         "salary_min": low,
         "salary_max": high,

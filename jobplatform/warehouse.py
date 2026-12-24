@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     company VARCHAR,
     city VARCHAR,
     region VARCHAR,
+    department VARCHAR,
     contract VARCHAR,
     salary_min DOUBLE,
     salary_max DOUBLE,
@@ -49,7 +50,8 @@ def upsert_jobs(con, rows: list[dict], seen_date: str) -> tuple[int, int]:
     marks = ", ".join("?" for _ in COLUMNS)
     set_clause = ", ".join(f"{c} = ?" for c in COLUMNS if c != "job_id")
     for row in rows:
-        exists = con.execute("SELECT 1 FROM jobs WHERE job_id = ?", [row["job_id"]]).fetchone()
+        exists = con.execute("SELECT 1 FROM jobs WHERE job_id = ?", [
+                             row["job_id"]]).fetchone()
         if exists:
             values = [row[c] for c in COLUMNS if c != "job_id"]
             con.execute(
